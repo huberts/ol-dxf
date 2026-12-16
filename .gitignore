@@ -4,6 +4,7 @@ demo-dist/
 coverage/
 *.tsbuildinfo
 *.log
+*.tgz
 .vite/
 
 # JetBrains IDEs (WebStorm, IntelliJ IDEA)

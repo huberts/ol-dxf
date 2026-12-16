@@ -63,8 +63,15 @@ export function fixture(name: string): Uint8Array {
   return new Uint8Array(readFileSync(new URL(`../fixtures/${name}`, import.meta.url)));
 }
 
-/** Rounds coordinates, so that results of trigonometry can be compared with exact values. */
+/**
+ * Rounds coordinates, so that results of trigonometry can be compared with exact values. A tiny negative
+ * number rounds to `-0`, which `toEqual()` tells apart from `0`, so zero is always returned as `0`.
+ */
 export function rounded(points: number[][], digits = 6): number[][] {
   const factor = 10 ** digits;
-  return points.map((point) => point.map((value) => Math.round(value * factor) / factor));
+  const round = (value: number): number => {
+    const result = Math.round(value * factor) / factor;
+    return result === 0 ? 0 : result;
+  };
+  return points.map((point) => point.map(round));
 }
