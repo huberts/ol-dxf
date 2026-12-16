@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ol-dxf demo</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <aside id="panel">
+      <header>
+        <h1 data-i18n="demo.title"></h1>
+        <label class="language">
+          <span data-i18n="demo.language"></span>
+          <select id="language">
+            <option value="pl">Polski</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+      </header>
+      <p class="intro" data-i18n="demo.intro"></p>
+
+      <section>
+        <label class="button primary">
+          <span data-i18n="demo.chooseFile"></span>
+          <input id="file" type="file" accept=".dxf" hidden />
+        </label>
+        <button id="sample" class="button" type="button" data-i18n="demo.loadSample"></button>
+        <p class="hint" data-i18n="demo.dropHint"></p>
+      </section>
+
+      <section>
+        <label class="field">
+          <span data-i18n="demo.projection"></span>
+          <select id="projection"></select>
+        </label>
+        <p id="projection-note" class="hint" hidden></p>
+        <label class="check"><input id="swap" type="checkbox" /> <span data-i18n="demo.swapXY"></span></label>
+        <label class="check"><input id="basemap" type="checkbox" checked /> <span data-i18n="demo.baseMap"></span></label>
+        <button id="zoom" class="button" type="button" data-i18n="demo.zoomToDrawing" disabled></button>
+      </section>
+
+      <section>
+        <h2 data-i18n="demo.file"></h2>
+        <p id="summary" data-i18n="demo.noFile"></p>
+        <p id="stats" hidden></p>
+        <p id="error" class="error" role="alert" hidden></p>
+        <div id="warnings" hidden>
+          <h3 data-i18n="demo.warnings"></h3>
+          <ul id="warning-list"></ul>
+        </div>
+      </section>
+
+      <section>
+        <h2 data-i18n="demo.feature"></h2>
+        <p id="feature-hint" class="hint" data-i18n="demo.feature.hint"></p>
+        <dl id="feature" hidden></dl>
+      </section>
+
+      <section id="layers" hidden>
+        <h2><span data-i18n="demo.layers"></span> <span id="layer-count" class="count"></span></h2>
+        <div class="row">
+          <button id="layers-all" class="link" type="button" data-i18n="demo.layers.all"></button>
+          <button id="layers-none" class="link" type="button" data-i18n="demo.layers.none"></button>
+        </div>
+        <ul id="layer-list"></ul>
+      </section>
+    </aside>
+    <main id="map"></main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

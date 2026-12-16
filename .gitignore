@@ -1,0 +1,16 @@
+node_modules/
+dist/
+demo-dist/
+coverage/
+*.tsbuildinfo
+*.log
+.vite/
+
+# JetBrains IDEs (WebStorm, IntelliJ IDEA)
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# Real-world drawings used for local verification only (never commit them)
+samples/
