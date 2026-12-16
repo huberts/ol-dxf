@@ -12,9 +12,14 @@
     "gis"
   ],
   "license": "MIT",
+  "author": "huberts",
+  "homepage": "https://github.com/huberts",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/huberts/ol-dxf.git"
+  },
+  "bugs": {
+    "url": "https://github.com/huberts/ol-dxf/issues"
   },
   "type": "module",
   "sideEffects": false,
