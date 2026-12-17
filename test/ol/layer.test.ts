@@ -6,28 +6,28 @@ import { VERSION } from 'ol/util.js';
 import proj4 from 'proj4';
 import { describe, expect, it } from 'vitest';
 
-import { DXF_INFO_PROPERTY, DxfError, dxf2ol, getDxfInfo, parseDxf, setDxfLayerVisible } from 'ol-dxf';
+import { DXF_INFO_PROPERTY, DxfError, dxfToOl, getDxfInfo, parseDxf, setDxfLayerVisible } from 'ol-dxf';
 import { dxf, entity, fixture } from '../helpers/dxf.js';
 
 proj4.defs('EPSG:2177', '+proj=tmerc +lat_0=0 +lon_0=18 +k=0.999923 +x_0=6500000 +y_0=0 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs');
 register(proj4);
 
-describe('dxf2ol', () => {
+describe('dxfToOl', () => {
   it.skipIf(!process.env.EXPECTED_OL_MAJOR)('is tested against the intended OpenLayers version', () => {
     expect(VERSION.split('.')[0]).toBe(process.env.EXPECTED_OL_MAJOR);
   });
 
   it('returns a vector layer with the features of the drawing', () => {
-    const layer = dxf2ol(fixture('sample.dxf'));
+    const layer = dxfToOl(fixture('sample.dxf'));
     expect(layer).toBeInstanceOf(VectorLayer);
     expect(layer.getSource()).toBeInstanceOf(VectorSource);
-    expect(layer.getSource()!.getFeatures()).toHaveLength(45);
+    expect(layer.getSource()!.getFeatures()).toHaveLength(51);
     expect(layer.getSource()!.getExtent()).toEqual([6499990, 5799994, 6500090, 5800072]);
     expect(typeof layer.getStyleFunction()).toBe('function');
   });
 
   it('describes the file', () => {
-    const layer = dxf2ol(fixture('sample.dxf'), { locale: 'en' });
+    const layer = dxfToOl(fixture('sample.dxf'), { locale: 'en' });
     const info = getDxfInfo(layer)!;
     expect(layer.get(DXF_INFO_PROPERTY)).toBe(info);
     expect(info.version).toBe('AC1018');
@@ -35,7 +35,6 @@ describe('dxf2ol', () => {
     expect(info.extent).toEqual([6499990, 5799994, 6500090, 5800072]);
     expect(info.layers.map((drawingLayer) => drawingLayer.name)).toContain('BUDYNKI');
     expect(info.warnings.map((warning) => warning.key)).toEqual([
-      'warning.hatchPatternSimplified',
       'warning.blockNotFound',
       'warning.unsupportedEntity',
     ]);
@@ -43,7 +42,7 @@ describe('dxf2ol', () => {
   });
 
   it('puts the drawing on the map in the projection of the view', () => {
-    const layer = dxf2ol(fixture('sample.dxf'), { dataProjection: 'EPSG:2177', featureProjection: 'EPSG:3857' });
+    const layer = dxfToOl(fixture('sample.dxf'), { dataProjection: 'EPSG:2177', featureProjection: 'EPSG:3857' });
     const [minX, minY, maxX, maxY] = layer.getSource()!.getExtent()!;
     const [longitude, latitude] = toLonLat([(minX + maxX) / 2, (minY + maxY) / 2]);
     // the sample lies on the central meridian of zone 6, 5800 km north of the equator
@@ -54,7 +53,7 @@ describe('dxf2ol', () => {
   });
 
   it('applies style options', () => {
-    const layer = dxf2ol(dxf({ entities: [entity('TEXT', [10, 0], [20, 0], [40, 2], [1, 'x'])] }), { fontFamily: 'Georgia' });
+    const layer = dxfToOl(dxf({ entities: [entity('TEXT', [10, 0], [20, 0], [40, 2], [1, 'x'])] }), { fontFamily: 'Georgia' });
     const [feature] = layer.getSource()!.getFeatures();
     const style = layer.getStyleFunction()!(feature, 0.1) as { getText(): { getFont(): string } };
     expect(style.getText().getFont()).toBe('27.9px Georgia');
@@ -62,39 +61,39 @@ describe('dxf2ol', () => {
 
   it('accepts a drawing that is already parsed, and leaves it untouched', () => {
     const drawing = parseDxf(fixture('sample.dxf'));
-    const layer = dxf2ol(drawing, { dataProjection: 'EPSG:2177', featureProjection: 'EPSG:3857' });
+    const layer = dxfToOl(drawing, { dataProjection: 'EPSG:2177', featureProjection: 'EPSG:3857' });
     expect(layer.getSource()!.getFeatures()).toHaveLength(drawing.shapes.length);
     expect(getDxfInfo(layer)!.warnings).toBe(drawing.warnings);
 
     setDxfLayerVisible(layer, 'BUDYNKI', false);
     expect(drawing.layers.find((drawingLayer) => drawingLayer.name === 'BUDYNKI')!.visible).toBe(true);
     // a second layer made from the same drawing starts from the visibility stored in the file
-    const again = dxf2ol(drawing);
+    const again = dxfToOl(drawing);
     expect(getDxfInfo(again)!.layers.find((drawingLayer) => drawingLayer.name === 'BUDYNKI')!.visible).toBe(true);
     expect(again.getSource()!.getExtent()).toEqual([6499990, 5799994, 6500090, 5800072]);
   });
 
   it('throws translated errors', () => {
-    expect(() => dxf2ol('not a drawing')).toThrowError(DxfError);
-    expect(() => dxf2ol('not a drawing')).toThrowError('To nie jest plik DXF.');
-    expect(() => dxf2ol('not a drawing', { locale: 'en' })).toThrowError('This is not a DXF file.');
+    expect(() => dxfToOl('not a drawing')).toThrowError(DxfError);
+    expect(() => dxfToOl('not a drawing')).toThrowError('To nie jest plik DXF.');
+    expect(() => dxfToOl('not a drawing', { locale: 'en' })).toThrowError('This is not a DXF file.');
   });
 });
 
 describe('drawing layers', () => {
-  const styled = (layer: ReturnType<typeof dxf2ol>, name: string) => {
+  const styled = (layer: ReturnType<typeof dxfToOl>, name: string) => {
     const feature = layer.getSource()!.getFeatures().find((candidate) => candidate.get('layer') === name)!;
     return layer.getStyleFunction()!(feature, 0.01);
   };
 
   it('does not draw layers that are turned off in the drawing', () => {
-    const layer = dxf2ol(fixture('sample.dxf'));
+    const layer = dxfToOl(fixture('sample.dxf'));
     expect(styled(layer, 'ROBOCZA')).toBeUndefined();
     expect(styled(layer, 'BUDYNKI')).toBeDefined();
   });
 
   it('shows and hides layers on request', () => {
-    const layer = dxf2ol(fixture('sample.dxf'));
+    const layer = dxfToOl(fixture('sample.dxf'));
     const revision = layer.getRevision();
 
     setDxfLayerVisible(layer, 'ROBOCZA', true);
@@ -111,14 +110,14 @@ describe('drawing layers', () => {
   });
 
   it('keeps the visibility of each layer object apart', () => {
-    const first = dxf2ol(fixture('sample.dxf'));
-    const second = dxf2ol(fixture('sample.dxf'));
+    const first = dxfToOl(fixture('sample.dxf'));
+    const second = dxfToOl(fixture('sample.dxf'));
     setDxfLayerVisible(first, 'BUDYNKI', false);
     expect(styled(first, 'BUDYNKI')).toBeUndefined();
     expect(styled(second, 'BUDYNKI')).toBeDefined();
   });
 
-  it('ignores layers that were not made by dxf2ol', () => {
+  it('ignores layers that were not made by dxfToOl', () => {
     expect(() => setDxfLayerVisible(new VectorLayer({ source: new VectorSource() }) as never, 'A', false)).not.toThrow();
   });
 });

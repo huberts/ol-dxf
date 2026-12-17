@@ -1,6 +1,6 @@
-import { arcPoints, bulgedPolyline, ellipsePoints, sweepBetween, toRadians } from './geometry.js';
+import { arcPoints, bulgedPolyline, ellipsePoints, splinePoints, sweepBetween, toRadians } from './geometry.js';
 import type { DxfRecord } from './groups.js';
-import type { Position } from 'ol-dxf';
+import type { Position } from './types.js';
 
 const POLYLINE_PATH_FLAG = 2;
 
@@ -30,7 +30,8 @@ function append(target: Position[], points: Position[]): void {
  * or a centre), so the boundary data is read sequentially, starting after the number of paths (code 91).
  * Every path starts with code 92; reading re-synchronises there, so an unknown fragment of one path does
  * not break the following ones. A path is a polyline (with arcs from bulges) or a chain of edges: lines,
- * circular arcs, elliptic arcs and splines. Spline edges are approximated by their control or fit points.
+ * circular arcs, elliptic arcs and splines. A spline edge is computed from its knots and control points; one
+ * stored only as fit points is approximated by the polyline through them.
  */
 export function readHatchBoundaries(record: DxfRecord, circleSegments: number): Position[][] {
   const countIndex = record.indexOf(91);
@@ -81,23 +82,27 @@ export function readHatchBoundaries(record: DxfRecord, circleSegments: number): 
   };
 
   const readSplineEdge = (): Position[] => {
-    read(94);
+    const degree = read(94);
     const rational = read(73) !== 0;
     read(74);
     const knotCount = read(95);
     const controlCount = read(96);
-    for (let k = 0; k < knotCount; k++) read(40);
+    const knots: number[] = [];
+    for (let k = 0; k < knotCount; k++) knots.push(read(40));
     const controls: Position[] = [];
+    const weights: number[] = [];
     for (let k = 0; k < controlCount; k++) {
       controls.push(readPoint(10, 20));
-      if (rational) read(42);
+      // a weight follows its control point; some programs write all weights after all points instead
+      if (rational && peek(42)) weights.push(read(42, 1));
     }
+    while (rational && weights.length < controlCount && peek(42)) weights.push(read(42, 1));
     const fitCount = read(97);
     const fits: Position[] = [];
     for (let k = 0; k < fitCount && peek(11); k++) fits.push(readPoint(11, 21));
     if (peek(12)) readPoint(12, 22);
     if (peek(13)) readPoint(13, 23);
-    return fits.length > 1 ? fits : controls;
+    return controls.length > degree ? splinePoints(degree, knots, controls, weights) : fits;
   };
 
   const readEdgePath = (): Position[] => {

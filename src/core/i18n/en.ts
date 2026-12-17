@@ -12,7 +12,8 @@ export const en = {
   'error.noEntitiesSection': 'The DXF file has no ENTITIES section, so there is nothing to draw.',
   'error.unknownProjection': 'Unknown coordinate reference system: {code}.',
   'warning.unsupportedEntity': 'Skipped unsupported objects of type {type} (count: {count}).',
-  'warning.hatchPatternSimplified': 'Pattern hatches are drawn as a translucent fill (count: {count}).',
+  'warning.hatchPatternSimplified':
+    'Pattern hatches that are too dense or have no pattern definition are drawn as a translucent fill (count: {count}).',
   'warning.blockNotFound': 'Block "{name}" is not defined in the file (skipped inserts: {count}).',
   'warning.blockNestingTooDeep': 'Blocks nested deeper than {depth} levels were skipped (count: {count}).',
   'warning.unknownCodePage': 'Unknown code page "{codePage}"; texts were decoded as {encoding}.',

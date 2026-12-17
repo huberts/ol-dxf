@@ -15,10 +15,19 @@ export interface DxfStyleOptions {
   minTextSize?: number;
   /** Lower limit of line widths, in pixels. Defaults to 1. */
   minLineWidth?: number;
+  /** Width of lines that have no line weight of their own, in pixels. Defaults to `minLineWidth`. */
+  defaultLineWidth?: number;
   /** Radius of POINT entities, in pixels. Defaults to 1.5. */
   pointRadius?: number;
-  /** Opacity of pattern hatches, which are drawn as a translucent fill. Defaults to 0.15. */
+  /** Font size of the labels of points (`pointLabel`), in pixels; 0 hides them. Defaults to 12. */
+  pointLabelSize?: number;
+  /** Opacity of pattern hatches that are drawn as a translucent fill, not line by line. Defaults to 0.15. */
   patternFillOpacity?: number;
+  /**
+   * CSS colour of an outline around texts and points, which keeps them readable on any background, e.g.
+   * `rgba(255,255,255,0.8)`. By default there is no outline, as in the drawing.
+   */
+  haloColor?: string;
   /** Names of drawing layers that are not drawn. The set is read on every render, so it may be changed later. */
   hiddenLayers?: ReadonlySet<string>;
 }
@@ -56,17 +65,31 @@ function dashInPixels(dash: number[], resolution: number, width: number): number
   return period >= MIN_DASH_PERIOD ? pixels : undefined;
 }
 
+/** Fills and hatch lines are drawn under the other objects, so that they do not cover outlines and texts. */
+const FILL_Z_INDEX = -1;
+
+const TEXT_HALO_WIDTH = 2;
+const POINT_LABEL_HALO_WIDTH = 3;
+const POINT_HALO_WIDTH = 1.5;
+/** Gap between a point and its label, in pixels. */
+const POINT_LABEL_GAP = 3;
+
 /**
- * Style function that draws features made by `dxf2features()` the way the drawing looks in a CAD program:
- * colours, line weights and dash patterns, fills, and texts whose size follows the map scale.
+ * Style function that draws features made by `dxfToFeatures()` the way the drawing looks in a CAD program:
+ * colours, line weights and dash patterns, fills and hatch lines, and texts whose size follows the map scale.
+ * It works as the style of a layer and as the style of single features (`feature.setStyle()`).
  */
 export function createDxfStyle(options: DxfStyleOptions = {}): StyleFunction {
   const fontFamily = options.fontFamily ?? 'Arial, Helvetica, sans-serif';
   const minTextSize = options.minTextSize ?? 3;
   const minLineWidth = options.minLineWidth ?? 1;
+  const defaultLineWidth = Math.max(minLineWidth, options.defaultLineWidth ?? minLineWidth);
   const pointRadius = options.pointRadius ?? 1.5;
+  const pointLabelSize = options.pointLabelSize ?? 12;
   const patternFillOpacity = options.patternFillOpacity ?? 0.15;
+  const haloColor = options.haloColor;
   const hiddenLayers = options.hiddenLayers;
+  const halo = (width: number): Stroke | undefined => (haloColor ? new Stroke({ color: haloColor, width }) : undefined);
 
   // drawings have thousands of objects but only a few distinct looks, so styles are shared
   const shared = new Map<string, Style>();
@@ -80,6 +103,7 @@ export function createDxfStyle(options: DxfStyleOptions = {}): StyleFunction {
     return style;
   };
   const textStyles = new WeakMap<FeatureLike, { size: number; style: Style }>();
+  const labelledPointStyles = new WeakMap<FeatureLike, Style[]>();
 
   return (feature, resolution) => {
     if (hiddenLayers?.has(feature.get('layer') as string)) return undefined;
@@ -97,6 +121,7 @@ export function createDxfStyle(options: DxfStyleOptions = {}): StyleFunction {
           text,
           font: `${size}px ${fontFamily}`,
           fill: new Fill({ color: css(color) }),
+          stroke: halo(TEXT_HALO_WIDTH),
           rotation: (-((feature.get('textRotation') as number) || 0) * Math.PI) / 180,
           rotateWithView: true,
           textAlign: feature.get('textAlign') as CanvasTextAlign,
@@ -110,18 +135,53 @@ export function createDxfStyle(options: DxfStyleOptions = {}): StyleFunction {
     const hatch: unknown = feature.get('hatch');
     if (hatch === 'solid' || hatch === 'pattern') {
       const alpha = hatch === 'solid' ? 1 : patternFillOpacity;
-      return share(`fill|${color.join(',')}|${alpha}`, () => new Style({ fill: new Fill({ color: css(color, alpha) }) }));
-    }
-
-    if (feature.getGeometry()?.getType() === 'Point') {
       return share(
-        `point|${color.join(',')}`,
-        () => new Style({ image: new CircleStyle({ radius: pointRadius, fill: new Fill({ color: css(color) }) }) }),
+        `fill|${color.join(',')}|${alpha}`,
+        () => new Style({ fill: new Fill({ color: css(color, alpha) }), zIndex: FILL_Z_INDEX }),
       );
     }
 
     const lineWidth: unknown = feature.get('lineWidth');
-    let width = typeof lineWidth === 'number' ? Math.max(minLineWidth, lineWidth * PIXELS_PER_MILLIMETRE) : minLineWidth;
+    if (hatch === 'lines') {
+      // the rhythm of the pattern is already in the segments: thin continuous lines
+      const width = half(typeof lineWidth === 'number' ? Math.max(1, lineWidth * PIXELS_PER_MILLIMETRE) : 1);
+      return share(
+        `hatch|${color.join(',')}|${width}`,
+        () => new Style({ stroke: new Stroke({ color: css(color), width }), zIndex: FILL_Z_INDEX }),
+      );
+    }
+
+    if (feature.getGeometry()?.getType() === 'Point') {
+      const pointStyle = share(
+        `point|${color.join(',')}`,
+        () =>
+          new Style({
+            image: new CircleStyle({ radius: pointRadius, fill: new Fill({ color: css(color) }), stroke: halo(POINT_HALO_WIDTH) }),
+          }),
+      );
+      const label: unknown = feature.get('pointLabel');
+      if (typeof label !== 'string' || !(pointLabelSize > 0)) return pointStyle;
+      let styles = labelledPointStyles.get(feature);
+      if (!styles) {
+        // the label is not a text of the drawing: it keeps its size on the screen and stands beside the point
+        const labelStyle = new Style({
+          text: new Text({
+            text: label,
+            font: `${pointLabelSize}px ${fontFamily}`,
+            textAlign: 'left',
+            textBaseline: 'middle',
+            offsetX: pointRadius + POINT_LABEL_GAP,
+            fill: new Fill({ color: css(color) }),
+            stroke: halo(POINT_LABEL_HALO_WIDTH),
+          }),
+        });
+        styles = [pointStyle, labelStyle];
+        labelledPointStyles.set(feature, styles);
+      }
+      return styles;
+    }
+
+    let width = typeof lineWidth === 'number' ? Math.max(minLineWidth, lineWidth * PIXELS_PER_MILLIMETRE) : defaultLineWidth;
     // the width of a wide polyline is a size on the ground, so it grows when the map is zoomed in
     const strokeWidth: unknown = feature.get('strokeWidth');
     if (typeof strokeWidth === 'number') width = Math.max(width, strokeWidth / resolution);

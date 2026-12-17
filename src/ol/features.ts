@@ -1,6 +1,7 @@
 import Feature from 'ol/Feature.js';
 import type Geometry from 'ol/geom/Geometry.js';
 import LineString from 'ol/geom/LineString.js';
+import MultiLineString from 'ol/geom/MultiLineString.js';
 import MultiPolygon from 'ol/geom/MultiPolygon.js';
 import Point from 'ol/geom/Point.js';
 import Polygon from 'ol/geom/Polygon.js';
@@ -21,6 +22,12 @@ export interface FeatureOptions {
   featureProjection?: ProjectionLike;
   /** Language of error messages; defaults to the one set with `setLocale()` (initially Polish). */
   locale?: string;
+  /**
+   * Keep the objects of layers that are turned off or frozen in the drawing, and of the non-plotting
+   * `Defpoints` layer. By default they are left out, so that the features are what the drawing shows.
+   * `createDxfStyle()` can hide them instead (`hiddenLayers`), which is what `dxfToOl()` does.
+   */
+  includeHiddenLayers?: boolean;
 }
 
 /** A coordinate transform of OpenLayers: works on a flat array of coordinates. */
@@ -71,6 +78,7 @@ function shapeToFeature(shape: DxfShape, transform: Transform | undefined): Feat
   if (shape.type === 'point') {
     origin = shape.position;
     geometry = new Point(shape.position);
+    if (shape.label) properties.pointLabel = shape.label;
   } else if (shape.type === 'text') {
     origin = shape.position;
     geometry = new Point(shape.position);
@@ -90,6 +98,14 @@ function shapeToFeature(shape: DxfShape, transform: Transform | undefined): Feat
     origin = shape.points[0];
     geometry = new LineString(shape.closed ? [...shape.points, shape.points[0]] : shape.points);
     if (shape.width !== undefined) properties.strokeWidth = shape.width;
+  } else if (shape.type === 'lines') {
+    origin = shape.lines[0][0];
+    geometry = new MultiLineString(shape.lines);
+    if (shape.hatch) {
+      properties.hatch = 'lines';
+      if (shape.pattern) properties.hatchPattern = shape.pattern;
+    }
+    if (shape.width !== undefined) properties.strokeWidth = shape.width;
   } else {
     origin = shape.polygons[0][0][0];
     geometry = shape.polygons.length === 1 ? new Polygon(shape.polygons[0]) : new MultiPolygon(shape.polygons);
@@ -103,7 +119,9 @@ function shapeToFeature(shape: DxfShape, transform: Transform | undefined): Feat
     if (properties.lineDash || properties.strokeWidth !== undefined) {
       const { scale } = localFrame(transform, origin, 0);
       if (shape.lineDash) properties.lineDash = shape.lineDash.map((length) => length * scale);
-      if (shape.type === 'polyline' && shape.width !== undefined) properties.strokeWidth = shape.width * scale;
+      if ((shape.type === 'polyline' || shape.type === 'lines') && shape.width !== undefined) {
+        properties.strokeWidth = shape.width * scale;
+      }
     }
     geometry.applyTransform(transform);
   }
@@ -119,17 +137,27 @@ function shapeToFeature(shape: DxfShape, transform: Transform | undefined): Feat
  * in feature properties, which `createDxfStyle()` turns into styles:
  *
  * - `layer`, `color` (`[r, g, b]`), `entity` (DXF type), `handle`, `block` (name, for content of a block),
+ * - points: `pointLabel` (a text attached to the point, e.g. its number),
  * - lines: `lineDash` (map units), `lineWidth` (line weight in mm), `strokeWidth` (polyline width, map units),
- * - fills: `hatch` (`solid` or `pattern`), `hatchPattern` (pattern name),
+ * - fills: `hatch` (`solid`, `pattern` for a tinted area, `lines` for the lines of a pattern), `hatchPattern`
+ *   (pattern name),
  * - texts (point geometry): `text`, `textHeight` (map units), `textRotation` (degrees counter-clockwise),
  *   `textAlign`, `textBaseline`.
+ *
+ * Objects of layers that the drawing does not show (turned off, frozen, `Defpoints`) are left out unless
+ * `includeHiddenLayers` is set.
  */
 export function drawingToFeatures(drawing: DxfDrawing, options: FeatureOptions = {}): Feature<Geometry>[] {
   const transform = createTransform(options);
-  return drawing.shapes.map((shape) => shapeToFeature(shape, transform));
+  let shapes = drawing.shapes;
+  if (!options.includeHiddenLayers) {
+    const hidden = new Set(drawing.layers.filter((layer) => !layer.visible).map((layer) => layer.name));
+    if (hidden.size) shapes = shapes.filter((shape) => !hidden.has(shape.layer));
+  }
+  return shapes.map((shape) => shapeToFeature(shape, transform));
 }
 
 /** Reads a DXF file straight into OpenLayers features; see `drawingToFeatures()` for their properties. */
-export function dxf2features(input: DxfInput, options: ParseOptions & FeatureOptions = {}): Feature<Geometry>[] {
+export function dxfToFeatures(input: DxfInput, options: ParseOptions & FeatureOptions = {}): Feature<Geometry>[] {
   return drawingToFeatures(parseDxf(input, options), options);
 }

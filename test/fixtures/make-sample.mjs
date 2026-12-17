@@ -216,7 +216,7 @@ g(98, 0);
 lwpolyline('BUDYNKI', building, { closed: true });
 lwpolyline('BUDYNKI', [[14, 12], [20, 12], [20, 17], [14, 17]], { closed: true, extra: () => g(370, 18) });
 
-// a pattern hatch (a lawn) in the second parcel: drawn as a translucent fill
+// a pattern hatch (a lawn) in the second parcel: drawn line by line
 start('HATCH', 'DZIALKI', () => g(62, 94));
 local(0, 0);
 g(2, 'ANSI31');
@@ -266,15 +266,59 @@ insert('SYMBOLE', 'DRZEWO', 68, 42, { scale: 2, color: 3 });
 insert('UZBROJENIE', 'STUDZIENKA', 34, 4, { scale: 0.8, rotation: 45 });
 insert('UZBROJENIE', 'STUDZIENKA', 34, 26, { scale: 0.8 });
 insert('SYMBOLE', 'BRAK_BLOKU', 50, 50);
-for (const [x, y] of [[0, 0], [40, 0], [80, 0], [0, 30], [40, 30], [80, 30], [0, 60], [80, 60]]) {
+for (const [x, y, number] of [[0, 0, '101'], [40, 0, '102'], [80, 0], [0, 30], [40, 30], [80, 30], [0, 60], [80, 60]]) {
   start('POINT', 'DZIALKI', () => g(62, 1));
   xy(x, y);
+  // the number of a survey point, the way some surveying programs store it: in extended data
+  if (number) {
+    g(1001, 'GEODEZJA');
+    g(1000, number);
+  }
 }
 start('SOLID', 'SYMBOLE');
 xy(86, 50);
 xy(90, 50, 11);
 xy(88, 58, 12);
 xy(88, 58, 13);
+// an arrow drawn as one polyline of variable width: a shaft and a head that narrows to zero
+start('LWPOLYLINE', 'SYMBOLE');
+g(90, 3);
+g(70, 0);
+xy(84, 38);
+g(40, 0.4);
+g(41, 0.4);
+xy(84, 44);
+g(40, 1.6);
+g(41, 0);
+xy(84, 47);
+
+// curves: a pond (an ellipse) and a path (a spline)
+start('ELLIPSE', 'SYMBOLE', () => g(62, 5));
+xy(25, 40);
+local(5, 0, 11);
+g(40, 0.6);
+g(41, 0);
+g(42, 6.283185307179586);
+start('SPLINE', 'SYMBOLE');
+g(70, 8);
+g(71, 3);
+g(72, 8);
+g(73, 4);
+for (const knot of [0, 0, 0, 0, 1, 1, 1, 1]) g(40, knot);
+for (const [x, y] of [[4, 34], [12, 40], [20, 36], [30, 44]]) xy(x, y);
+
+// annotations: a leader pointing at the big tree, and a dimension that has no block, so only its text is drawn
+start('LEADER', 'OPISY');
+g(3, 'STANDARD');
+g(71, 1);
+g(76, 3);
+for (const [x, y] of [[68, 42], [74, 48], [78, 48]]) xy(x, y);
+start('DIMENSION', 'OPISY');
+xy(40, -2);
+xy(60, -2, 11);
+g(70, 0);
+g(42, 40);
+g(50, 0);
 
 // texts
 text('OPISY', 20, 3, 1.8, '12/3', { horizontal: 4, vertical: 0 });
@@ -291,9 +335,8 @@ g(71, 1);
 g(1, '{\\fArial|b1|i0;Mapa przykładowa}\\PObręb: Zażółć Gęślą\\Pskala 1:500');
 
 // things that are skipped: an unsupported entity, an object on a layer that is turned off, paper space
-start('SPLINE', 'SYMBOLE');
-g(70, 8);
-g(71, 3);
+start('IMAGE', 'SYMBOLE');
+xy(50, 40);
 start('LINE', 'ROBOCZA');
 xy(0, 0);
 xy(80, 60, 11);

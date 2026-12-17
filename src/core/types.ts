@@ -65,9 +65,17 @@ export interface DxfShapeBase {
 export interface DxfPoint extends DxfShapeBase {
   type: 'point';
   position: Position;
+  /**
+   * Text attached to the point in its extended data, e.g. the number of a survey point. It is not a text of
+   * the drawing: it has no height or rotation, so it is meant to be shown next to the point at a fixed size.
+   */
+  label?: string;
 }
 
-/** A polyline; lines, arcs and circles are polylines too (curves are approximated with short segments). */
+/**
+ * A polyline; lines, arcs, circles, ellipses and splines are polylines too (curves are approximated with
+ * short segments).
+ */
 export interface DxfPolyline extends DxfShapeBase {
   type: 'polyline';
   points: Position[];
@@ -77,11 +85,35 @@ export interface DxfPolyline extends DxfShapeBase {
   width?: number;
 }
 
-/** A filled area: polygons, each made of an outer ring followed by its holes; rings are closed. */
+/**
+ * Several open polylines that make one object: the lines of a pattern hatch, the visible edges of a 3D face,
+ * the lines of a leader. One shape instead of thousands keeps large hatches light.
+ */
+export interface DxfLines extends DxfShapeBase {
+  type: 'lines';
+  lines: Position[][];
+  /**
+   * True for the lines of a pattern hatch. The rhythm of the pattern is already in the segments, so they are
+   * drawn thin and continuous, and under the other objects as fills are.
+   */
+  hatch?: boolean;
+  /** Name of the hatch pattern, for hatch lines. */
+  pattern?: string;
+  /** Constant width of the lines in drawing units, when they have one. */
+  width?: number;
+}
+
+/**
+ * A filled area: polygons, each made of an outer ring followed by its holes; rings are closed. Besides
+ * hatches these are SOLID and TRACE entities, filled arrowheads and polylines of variable width.
+ */
 export interface DxfPolygon extends DxfShapeBase {
   type: 'polygon';
   polygons: Position[][][];
-  /** `solid` is a full fill; `pattern` is a pattern hatch, which should be drawn lighter than a solid one. */
+  /**
+   * `solid` is a full fill. `pattern` is a pattern hatch that could not be drawn line by line (the pattern
+   * is too dense or the file does not define it); it should be drawn lighter than a solid one.
+   */
   fill: 'solid' | 'pattern';
   /** Name of the hatch pattern, for pattern fills. */
   pattern?: string;
@@ -104,7 +136,7 @@ export interface DxfText extends DxfShapeBase {
   baseline: TextBaseline;
 }
 
-export type DxfShape = DxfPoint | DxfPolyline | DxfPolygon | DxfText;
+export type DxfShape = DxfPoint | DxfPolyline | DxfLines | DxfPolygon | DxfText;
 
 /** A drawing reduced to simple shapes in world coordinates: blocks are expanded and styles are resolved. */
 export interface DxfDrawing {

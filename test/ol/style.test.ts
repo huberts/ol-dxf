@@ -1,5 +1,6 @@
 import Feature from 'ol/Feature.js';
 import LineString from 'ol/geom/LineString.js';
+import MultiLineString from 'ol/geom/MultiLineString.js';
 import Point from 'ol/geom/Point.js';
 import Polygon from 'ol/geom/Polygon.js';
 import type Fill from 'ol/style/Fill.js';
@@ -24,6 +25,20 @@ describe('lines', () => {
     expect(stroke.getColor()).toBe('rgb(255,0,0)');
     expect(stroke.getWidth()).toBe(1);
     expect(stroke.getLineDash() ?? undefined).toBeUndefined();
+  });
+
+  it('draws lines without a line weight at the configured width', () => {
+    expect(styleOf(line(), 1, { defaultLineWidth: 2 })!.getStroke()!.getWidth()).toBe(2);
+    // a line weight of the drawing still wins, down to the lower limit
+    expect(styleOf(line({ lineWidth: 0.05 }), 1, { defaultLineWidth: 2, minLineWidth: 1.5 })!.getStroke()!.getWidth()).toBe(1.5);
+    expect(styleOf(line(), 1, { defaultLineWidth: 0.5 })!.getStroke()!.getWidth()).toBe(1);
+  });
+
+  it('draws multi-line objects like other lines', () => {
+    const edges = new Feature({ geometry: new MultiLineString([[[0, 0], [1, 0]], [[1, 1], [0, 1]]]), layer: 'A', color: [255, 0, 0], strokeWidth: 0.5 });
+    const style = styleOf(edges, 0.1)!;
+    expect(style.getStroke()!.getWidth()).toBe(5);
+    expect(style.getZIndex()).toBeUndefined();
   });
 
   it('converts line weights from millimetres to pixels, with a lower limit', () => {
@@ -73,6 +88,26 @@ describe('fills and points', () => {
     expect(style.getStroke()).toBeNull();
   });
 
+  it('draws fills under the other objects', () => {
+    expect(styleOf(area('solid'))!.getZIndex()).toBe(-1);
+    expect(styleOf(area('pattern'))!.getZIndex()).toBe(-1);
+    expect(styleOf(line())!.getZIndex()).toBeUndefined();
+  });
+
+  it('draws the lines of a pattern hatch thin, continuous and under the other objects', () => {
+    const lines = (properties: Record<string, unknown> = {}) =>
+      new Feature({ geometry: new MultiLineString([[[0, 0], [1, 1]], [[0, 1], [1, 2]]]), layer: 'A', color: [0, 128, 0], hatch: 'lines', ...properties });
+    const style = styleOf(lines())!;
+    expect(style.getStroke()!.getColor()).toBe('rgb(0,128,0)');
+    expect(style.getStroke()!.getWidth()).toBe(1);
+    expect(style.getFill()).toBeNull();
+    expect(style.getZIndex()).toBe(-1);
+    // neither the default width of lines nor a dash pattern applies to them, a line weight does
+    expect(styleOf(lines({ lineDash: [3, 1] }), 0.1, { defaultLineWidth: 3 })!.getStroke()!.getWidth()).toBe(1);
+    expect(styleOf(lines({ lineDash: [3, 1] }), 0.1)!.getStroke()!.getLineDash() ?? undefined).toBeUndefined();
+    expect(styleOf(lines({ lineWidth: 0.5 }))!.getStroke()!.getWidth()).toBe(2);
+  });
+
   it('draws pattern hatches translucent', () => {
     expect(styleOf(area('pattern'))!.getFill()!.getColor()).toBe('rgba(0,128,0,0.15)');
     expect(styleOf(area('pattern'), 1, { patternFillOpacity: 0.5 })!.getFill()!.getColor()).toBe('rgba(0,128,0,0.5)');
@@ -85,6 +120,65 @@ describe('fills and points', () => {
     expect(image.getFill().getColor()).toBe('rgb(255,0,0)');
     const bigger = styleOf(point, 1, { pointRadius: 4 })!.getImage() as unknown as { getRadius(): number };
     expect(bigger.getRadius()).toBe(4);
+  });
+
+  it('writes the label of a point beside it, at a fixed size', () => {
+    const point = new Feature({ geometry: new Point([0, 0]), layer: 'A', color: [255, 0, 0], pointLabel: '1024' });
+    const style = createDxfStyle();
+    const styles = style(point, 1) as Style[];
+    expect(styles).toHaveLength(2);
+    expect(styles[0].getImage()).not.toBeNull();
+    const text = styles[1].getText()!;
+    expect(text.getText()).toBe('1024');
+    expect(text.getFont()).toBe('12px Arial, Helvetica, sans-serif');
+    expect(text.getTextAlign()).toBe('left');
+    expect(text.getTextBaseline()).toBe('middle');
+    expect(text.getOffsetX()).toBe(4.5);
+    expect(text.getFill()!.getColor()).toBe('rgb(255,0,0)');
+    // the size does not follow the map scale, and the styles are made once
+    expect(style(point, 100)).toBe(styles);
+  });
+
+  it('sizes and hides point labels as configured', () => {
+    const point = new Feature({ geometry: new Point([0, 0]), layer: 'A', color: [255, 0, 0], pointLabel: '1024' });
+    const [, sized] = createDxfStyle({ pointLabelSize: 10, pointRadius: 4, fontFamily: 'sans-serif' })(point, 1) as Style[];
+    expect(sized.getText()!.getFont()).toBe('10px sans-serif');
+    expect(sized.getText()!.getOffsetX()).toBe(7);
+    const hidden = createDxfStyle({ pointLabelSize: 0 })(point, 1) as Style;
+    expect(Array.isArray(hidden)).toBe(false);
+    expect(hidden.getImage()).not.toBeNull();
+  });
+});
+
+describe('halo', () => {
+  const haloColor = 'rgba(255,255,255,0.8)';
+  const point = (properties: Record<string, unknown> = {}) => new Feature({ geometry: new Point([0, 0]), layer: 'A', color: [255, 0, 0], ...properties });
+
+  it('draws no outline around texts and points by default', () => {
+    expect(styleOf(label(), 0.1)!.getText()!.getStroke()).toBeNull();
+    const image = styleOf(point())!.getImage() as unknown as { getStroke(): unknown };
+    expect(image.getStroke()).toBeNull();
+  });
+
+  it('outlines texts, points and point labels in the configured colour', () => {
+    const text = styleOf(label(), 0.1, { haloColor })!.getText()!;
+    expect(text.getStroke()!.getColor()).toBe(haloColor);
+    expect(text.getStroke()!.getWidth()).toBe(2);
+    const [dot, pointLabel] = createDxfStyle({ haloColor })(point({ pointLabel: '7' }), 1) as Style[];
+    const image = dot.getImage() as unknown as { getStroke(): { getColor(): unknown; getWidth(): number } };
+    expect(image.getStroke().getColor()).toBe(haloColor);
+    expect(image.getStroke().getWidth()).toBe(1.5);
+    expect(pointLabel.getText()!.getStroke()!.getColor()).toBe(haloColor);
+    expect(pointLabel.getText()!.getStroke()!.getWidth()).toBe(3);
+  });
+});
+
+describe('feature styles', () => {
+  it('works as the style of a single feature', () => {
+    const feature = line({ lineWidth: 0.5 });
+    feature.setStyle(createDxfStyle());
+    const style = feature.getStyleFunction()!(feature, 1) as Style;
+    expect(style.getStroke()!.getWidth()).toBe(2);
   });
 });
 

@@ -11,10 +11,10 @@ import type { FeatureOptions } from './features.js';
 import { createDxfStyle } from './style.js';
 import type { DxfStyleOptions } from './style.js';
 
-/** The kind of layer `dxf2ol()` returns: a regular OpenLayers vector layer. */
+/** The kind of layer `dxfToOl()` returns: a regular OpenLayers vector layer. */
 export type DxfVectorLayer = VectorLayer<VectorSource<Feature<Geometry>>>;
 
-export type Dxf2olOptions = ParseOptions & FeatureOptions & Omit<DxfStyleOptions, 'hiddenLayers'>;
+export type DxfToOlOptions = ParseOptions & Omit<FeatureOptions, 'includeHiddenLayers'> & Omit<DxfStyleOptions, 'hiddenLayers'>;
 
 /** What the file said besides its objects; available from the layer with `getDxfInfo()`. */
 export interface DxfInfo {
@@ -53,9 +53,10 @@ function isDrawing(input: DxfInput | DxfDrawing): input is DxfDrawing {
  * @param options
  * @throws {DxfError} when the input is not a readable text DXF file; the message is translated.
  */
-export function dxf2ol(input: DxfInput | DxfDrawing, options: Dxf2olOptions = {}): DxfVectorLayer {
+export function dxfToOl(input: DxfInput | DxfDrawing, options: DxfToOlOptions = {}): DxfVectorLayer {
   const drawing = isDrawing(input) ? input : parseDxf(input, options);
-  const features = drawingToFeatures(drawing, options);
+  // hidden layers stay in the source, so that `setDxfLayerVisible()` can show them
+  const features = drawingToFeatures(drawing, { ...options, includeHiddenLayers: true });
   const hiddenLayers = new Set(drawing.layers.filter((layer) => !layer.visible).map((layer) => layer.name));
 
   const layer: DxfVectorLayer = new VectorLayer({
@@ -77,7 +78,7 @@ export function getDxfInfo(layer: { get(key: string): unknown }): DxfInfo | unde
   return layer.get(DXF_INFO_PROPERTY) as DxfInfo | undefined;
 }
 
-/** Shows or hides layers of the drawing (by name) on a layer made by `dxf2ol()`. */
+/** Shows or hides layers of the drawing (by name) on a layer made by `dxfToOl()`. */
 export function setDxfLayerVisible(layer: DxfVectorLayer, names: string | string[], visible: boolean): void {
   const hiddenLayers = hiddenLayerSets.get(layer);
   const info = getDxfInfo(layer);

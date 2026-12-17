@@ -3,19 +3,19 @@
 Convert DXF drawings into [OpenLayers](https://openlayers.org/) vector layers.
 
 ```ts
-import { dxf2ol } from 'ol-dxf';
+import { dxfToOl } from 'ol-dxf';
 
-const layer = dxf2ol(await file.arrayBuffer(), {
+const layer = dxfToOl(await file.arrayBuffer(), {
   dataProjection: 'EPSG:2177',     // coordinate system of the drawing
   featureProjection: 'EPSG:3857',  // coordinate system of the map view
 });
 map.addLayer(layer);
 ```
 
-- **Looks like the drawing.** Colours, line types, line weights, polyline widths, fills and texts are
-  resolved (by layer, by block) and drawn by a ready style function.
-- **Lean.** No runtime dependencies; OpenLayers is a peer dependency. Under 50 kB packed, and the
-  OpenLayers-free core is a 23 kB UMD file (9 kB gzipped).
+- **Looks like the drawing.** Colours, line types, line weights, polyline widths, fills, hatch patterns,
+  texts, dimensions and leaders are resolved (by layer, by block) and drawn by a ready style function.
+- **Lean.** No runtime dependencies; OpenLayers is a peer dependency. Under 70 kB packed, and the
+  OpenLayers-free core is a 34 kB UMD file (14 kB gzipped).
 - **Two parts.** `ol-dxf/core` reads a DXF into plain shapes and knows nothing about OpenLayers, so it can
   feed any map library (including OpenLayers 2). `ol-dxf` adds the OpenLayers adapter.
 - **Translated messages.** Errors and warnings carry a translation key, and come with English and Polish
@@ -35,12 +35,12 @@ OpenLayers 6.9 or newer has to be installed in the application (`ol` is a peer d
 ### A layer from a file
 
 ```ts
-import { dxf2ol, getDxfInfo, DxfError } from 'ol-dxf';
+import { dxfToOl, getDxfInfo, DxfError } from 'ol-dxf';
 
 input.addEventListener('change', async () => {
   const file = input.files[0];
   try {
-    const layer = dxf2ol(await file.arrayBuffer(), {
+    const layer = dxfToOl(await file.arrayBuffer(), {
       dataProjection: 'EPSG:2177',
       featureProjection: map.getView().getProjection(),
     });
@@ -59,15 +59,27 @@ Pass the content of the file as an `ArrayBuffer` (or a typed array) rather than 
 then decoded with the code page stored in the drawing (`$DWGCODEPAGE`, for example `ANSI_1250`; UTF-8
 since AutoCAD 2007), so national characters come out right.
 
-`dxf2ol()` returns a regular `ol/layer/Vector` with a source and a style. Use `dxf2features()` to get only
+`dxfToOl()` returns a regular `ol/layer/Vector` with a source and a style. Use `dxfToFeatures()` to get only
 the features, and `createDxfStyle()` to draw them on a layer of your own:
 
 ```ts
-import { dxf2features, createDxfStyle } from 'ol-dxf';
+import { dxfToFeatures, createDxfStyle } from 'ol-dxf';
 
-const features = dxf2features(bytes, { dataProjection: 'EPSG:2177', featureProjection: 'EPSG:3857' });
+const features = dxfToFeatures(bytes, { dataProjection: 'EPSG:2177', featureProjection: 'EPSG:3857' });
 const layer = new VectorLayer({ source: new VectorSource({ features }), style: createDxfStyle() });
 ```
+
+The style function also works on single features, for a layer that holds other objects with a style of
+its own:
+
+```ts
+const style = createDxfStyle();
+for (const feature of features) feature.setStyle(style);
+existingLayer.getSource().addFeatures(features);
+```
+
+`dxfToFeatures()` returns what the drawing shows: objects of layers that are turned off or frozen, and of
+the non-plotting `Defpoints` layer, are left out. Pass `includeHiddenLayers: true` to get them too.
 
 ### Coordinate systems
 
@@ -105,9 +117,10 @@ setDxfLayerVisible(layer, ['A', 'B'], true);
 ```
 
 Layers that are turned off or frozen in the drawing, and the non-plotting `Defpoints` layer, are not
-drawn initially. Their features are in the source, so they can be shown with `setDxfLayerVisible()`.
+drawn initially. In a layer made by `dxfToOl()` their features are in the source, so they can be shown
+with `setDxfLayerVisible()`.
 
-### Options of `dxf2ol()`
+### Options of `dxfToOl()`
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -121,10 +134,16 @@ drawn initially. Their features are in the source, so they can be shown with `se
 | `fontFamily` | `Arial, Helvetica, sans-serif` | CSS font family of texts. |
 | `minTextSize` | `3` | Texts with letters lower than this many pixels are not drawn. |
 | `minLineWidth` | `1` | Lower limit of line widths, in pixels. |
+| `defaultLineWidth` | `minLineWidth` | Width of lines that have no line weight of their own, in pixels. |
 | `pointRadius` | `1.5` | Radius of POINT entities, in pixels. |
-| `patternFillOpacity` | `0.15` | Opacity of pattern hatches (see [Limitations](#limitations)). |
+| `pointLabelSize` | `12` | Font size of point labels (see `pointLabel` below), in pixels; `0` hides them. |
+| `patternFillOpacity` | `0.15` | Opacity of pattern hatches that are tinted, not drawn line by line (see [Limitations](#limitations)). |
+| `haloColor` | – | CSS colour of an outline around texts and points, which keeps them readable on any background. |
 
-`dxf2ol()` also accepts a drawing that was already read with `parseDxf()`, for example to look at its
+The style options are the options of `createDxfStyle()` too, and `dxfToFeatures()` takes the first seven
+together with `includeHiddenLayers`.
+
+`dxfToOl()` also accepts a drawing that was already read with `parseDxf()`, for example to look at its
 extent before choosing a projection.
 
 ### Feature properties
@@ -139,11 +158,12 @@ queried without the library:
 | `entity` | all | DXF entity type, e.g. `LWPOLYLINE`. |
 | `handle` | all | Handle of the top-level entity. All parts of one block insert share it. |
 | `block` | block content | Name of the inserted block. |
+| `pointLabel` | points | Text attached to a point in its extended data, e.g. the number of a survey point. |
 | `lineDash` | lines | Dash pattern in map units; absent for continuous lines. |
 | `lineWidth` | lines | Line weight in millimetres; absent for the default weight. |
-| `strokeWidth` | polylines | Constant width of a polyline in map units. |
-| `hatch` | polygons | `solid` or `pattern`. |
-| `hatchPattern` | polygons | Name of the hatch pattern. |
+| `strokeWidth` | lines | Constant width of a polyline in map units. |
+| `hatch` | fills | `solid`: a filled polygon. `lines`: the lines of a pattern hatch, as one multi-line. `pattern`: a polygon to be tinted, for a pattern that cannot be drawn line by line. |
+| `hatchPattern` | pattern fills | Name of the hatch pattern. |
 | `text` | texts | Content; lines are separated with `\n`. Geometry is the anchor point. |
 | `textHeight` | texts | Height of capital letters in map units. |
 | `textRotation` | texts | Degrees, counter-clockwise from the X axis of the map. |
@@ -189,7 +209,7 @@ short segments, and colours, line types and line weights are resolved.
 import { parseDxf } from 'ol-dxf/core';
 
 const drawing = parseDxf(bytes, { locale: 'en' });
-// drawing.shapes: { type: 'point' | 'polyline' | 'polygon' | 'text', layer, color, ... }[]
+// drawing.shapes: { type: 'point' | 'polyline' | 'lines' | 'polygon' | 'text', layer, color, ... }[]
 // drawing.layers, drawing.extent, drawing.warnings, drawing.version, drawing.codePage
 ```
 
@@ -203,7 +223,7 @@ global `olDxfCore`. This is the way to use the library with OpenLayers 2:
 var drawing = olDxfCore.parseDxf(arrayBuffer);
 var features = [];
 drawing.shapes.forEach(function (shape) {
-  if (shape.type !== 'polyline') return; // points, polygons and texts are converted likewise
+  if (shape.type !== 'polyline') return; // points, line groups, polygons and texts are converted likewise
   var points = shape.points.map(function (p) { return new OpenLayers.Geometry.Point(p[0], p[1]); });
   if (shape.closed) points.push(points[0].clone());
   features.push(new OpenLayers.Feature.Vector(new OpenLayers.Geometry.LineString(points), {
@@ -216,9 +236,14 @@ drawing.shapes.forEach(function (shape) {
 ## What is supported
 
 - Text (ASCII) DXF of any version. Binary DXF and DWG are detected and reported with an error.
-- Entities: `POINT`, `LINE`, `LWPOLYLINE` and `POLYLINE` (with bulge arcs and constant width), `CIRCLE`,
-  `ARC`, `TEXT`, `MTEXT`, `INSERT` (scale, rotation, arrays, nested blocks, visible attributes), `HATCH`
-  (polyline and edge boundaries, islands), `SOLID`, `TRACE`.
+- Entities: `POINT` (with a label from extended data), `LINE`, `LWPOLYLINE` and `POLYLINE` (with bulge
+  arcs; a constant width makes a wide line, a variable one a filled outline), `CIRCLE`, `ARC`, `ELLIPSE`,
+  `SPLINE`, `3DFACE` (as edges), `TEXT`, `MTEXT`, `INSERT` (scale, rotation, arrays, nested blocks, visible
+  attributes), `HATCH` (polyline and edge boundaries, islands; solid fills, and patterns drawn line by
+  line), `SOLID`, `TRACE`.
+- Annotations: `DIMENSION` (drawn from its block: lines, arrowheads and text; without the block, its text
+  alone), `LEADER` and `MULTILEADER` (lines, landing, text and arrowheads: from the blocks of the file or
+  the built-in shapes of CAD programs).
 - Appearance: AutoCAD colour index and true colours, by-layer and by-block resolution, line types with
   `$LTSCALE` and entity scale, line weights, layer visibility.
 - Extrusion directions (object coordinate systems), so mirrored entities are placed correctly.
@@ -227,14 +252,16 @@ drawing.shapes.forEach(function (shape) {
 
 ### Limitations
 
-- Other entities (`ELLIPSE`, `SPLINE`, `DIMENSION`, `LEADER`, `IMAGE`, ...) are skipped. Each skipped type
-  is reported once in a warning, with the number of objects.
-- Pattern hatches are drawn as a translucent fill in the colour of the hatch, not as the pattern.
+- Other entities (`IMAGE`, `3DSOLID`, meshes, tables...) are skipped. Each skipped type is reported once
+  in a warning, with the number of objects.
+- A pattern hatch that would need more than 20 000 line segments, or whose pattern is not defined in the
+  file, is drawn as a translucent fill in the colour of the hatch, and reported in a warning.
+- A spline stored only as fit points is drawn as the polyline through them.
+- Block content of a `MULTILEADER` (a block instead of a text) is not drawn.
 - Texts use one font family for the whole drawing. Text styles, width factors, oblique angles and the
   formatting inside `MTEXT` (fonts, colours, stacked fractions) are not reproduced, and `MTEXT` is not
   wrapped to its box width.
 - Line types with shapes or texts are drawn as plain dash patterns.
-- Variable polyline widths are not supported; the constant width is.
 - 3D drawings are flattened to the XY plane.
 
 ## Compatibility
@@ -264,6 +291,8 @@ PL-2000 and PL-1992 systems), axis swapping, a list of drawing layers, the prope
 object, and a language switch. The file is processed in the browser and is not sent anywhere; note that
 the base map requests tiles for the area of the drawing, and can be turned off.
 
+Tests import the library by its package name, which `vitest.config.ts` points at the sources.
+
 Tests use small synthetic drawings: those built in the tests with `test/helpers/dxf.ts`, and
 `test/fixtures/sample.dxf`, which is generated by `test/fixtures/make-sample.mjs`. To check real
 drawings that cannot be published, point `OL_DXF_SAMPLES` at a directory with DXF files; every file
@@ -281,6 +310,24 @@ src/ol/     OpenLayers adapter: features, style, layer
 demo/       demo application (Vite)
 test/       tests (Vitest)
 ```
+
+## Changes
+
+### 0.2.0
+
+- **Renamed:** `dxf2ol()` is now `dxfToOl()`, `dxf2features()` is `dxfToFeatures()` and the type
+  `Dxf2olOptions` is `DxfToOlOptions`. The old names are gone.
+- New entities: `ELLIPSE`, `SPLINE`, `3DFACE`, `DIMENSION`, `LEADER`, `MULTILEADER`.
+- Pattern hatches are drawn line by line. The core has a new shape type for them, `lines` (several
+  polylines in one shape), which becomes a `MultiLineString` feature with `hatch: 'lines'`. The same type
+  carries the edges of 3D faces and the lines of leaders.
+- Polylines of variable width are drawn as filled outlines, and vertices may have their own widths.
+- Points get a `pointLabel` from their extended data, drawn beside the point.
+- `dxfToFeatures()` and `drawingToFeatures()` leave out objects of hidden layers; `includeHiddenLayers`
+  brings them back. `dxfToOl()` keeps them in the source, as before.
+- Fills are drawn under the other objects (`zIndex` -1).
+- New style options: `defaultLineWidth`, `pointLabelSize`, `haloColor`.
+- Fixed: `ol-dxf/core` loaded the main entry point, and OpenLayers with it.
 
 ## Licence
 

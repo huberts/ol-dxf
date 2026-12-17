@@ -1,4 +1,4 @@
-import type { MessageCatalogue } from 'ol-dxf';
+import type { MessageCatalogue } from './index.js';
 
 /** Polish messages (the default language). */
 export const pl: MessageCatalogue = {
@@ -11,7 +11,8 @@ export const pl: MessageCatalogue = {
   'error.noEntitiesSection': 'Plik DXF nie zawiera sekcji ENTITIES, więc nie ma czego narysować.',
   'error.unknownProjection': 'Nieznany układ współrzędnych: {code}.',
   'warning.unsupportedEntity': 'Pominięto nieobsługiwane obiekty typu {type} (liczba: {count}).',
-  'warning.hatchPatternSimplified': 'Kreskowania wzorem są rysowane półprzezroczystym wypełnieniem (liczba: {count}).',
+  'warning.hatchPatternSimplified':
+    'Kreskowania o zbyt gęstym wzorze albo bez definicji wzoru są rysowane półprzezroczystym wypełnieniem (liczba: {count}).',
   'warning.blockNotFound': 'Blok „{name}” nie jest zdefiniowany w pliku (pominięte wstawienia: {count}).',
   'warning.blockNestingTooDeep': 'Pominięto bloki zagnieżdżone głębiej niż {depth} poziomów (liczba: {count}).',
   'warning.unknownCodePage': 'Nieznana strona kodowa „{codePage}”; teksty odczytano jako {encoding}.',

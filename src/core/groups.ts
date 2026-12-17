@@ -1,4 +1,4 @@
-import { DxfError } from 'ol-dxf';
+import { DxfError } from './errors.js';
 
 /**
  * A DXF file is a sequence of groups: a line with an integer group code followed by a line with a value.
@@ -132,6 +132,8 @@ export interface DxfSections {
   blocks: DxfRecord[];
   /** Undefined when the file has no ENTITIES section. */
   entities: DxfRecord[] | undefined;
+  /** Non-graphical objects, of which the converter reads the styles of multileaders. */
+  objects: DxfRecord[];
 }
 
 function readRecords(groups: Groups, from: number, to: number): DxfRecord[] {
@@ -155,10 +157,10 @@ function readHeader(groups: Groups, from: number, to: number): Map<string, strin
   return header;
 }
 
-/** Splits groups into the sections the converter needs; other sections (CLASSES, OBJECTS...) are skipped. */
+/** Splits groups into the sections the converter needs; other sections (CLASSES, THUMBNAILIMAGE...) are skipped. */
 export function readSections(groups: Groups): DxfSections {
   const { codes, values } = groups;
-  const sections: DxfSections = { header: new Map(), tables: [], blocks: [], entities: undefined };
+  const sections: DxfSections = { header: new Map(), tables: [], blocks: [], entities: undefined, objects: [] };
   const count = codes.length;
   for (let i = 0; i + 1 < count; i++) {
     if (codes[i] !== 0 || values[i] !== 'SECTION' || codes[i + 1] !== 2) continue;
@@ -170,6 +172,7 @@ export function readSections(groups: Groups): DxfSections {
     else if (name === 'TABLES') sections.tables = readRecords(groups, start, end);
     else if (name === 'BLOCKS') sections.blocks = readRecords(groups, start, end);
     else if (name === 'ENTITIES') sections.entities = readRecords(groups, start, end);
+    else if (name === 'OBJECTS') sections.objects = readRecords(groups, start, end);
     i = end;
   }
   return sections;

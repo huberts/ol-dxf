@@ -9,7 +9,7 @@ import OSM from 'ol/source/OSM.js';
 
 import {
   DxfError,
-  dxf2ol,
+  dxfToOl,
   getDxfInfo,
   parseDxf,
   registerLocale,
@@ -206,8 +206,8 @@ function convert(): void {
       );
     }
 
-    // parsing is done, so dxf2ol() only builds the layer; with a file it would do both steps in one call
-    dxfLayer = dxf2ol(drawing, projection ? { dataProjection: projection.code, featureProjection: MAP_PROJECTION } : {});
+    // parsing is done, so dxfToOl() only builds the layer; with a file it would do both steps in one call
+    dxfLayer = dxfToOl(drawing, projection ? { dataProjection: projection.code, featureProjection: MAP_PROJECTION } : {});
     const elapsed = performance.now() - started;
     map.addLayer(dxfLayer);
     // without a coordinate system the drawing cannot be placed on the base map

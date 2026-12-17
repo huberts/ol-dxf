@@ -193,15 +193,15 @@ describe('object coordinate systems', () => {
 describe('what is skipped', () => {
   it('warns once per unsupported type, with a count', () => {
     const drawing = parseDxf(
-      dxf({ entities: [entity('SPLINE'), entity('ELLIPSE'), entity('SPLINE'), entity('POINT', [10, 0], [20, 0])] }),
+      dxf({ entities: [entity('IMAGE'), entity('3DSOLID'), entity('IMAGE'), entity('POINT', [10, 0], [20, 0])] }),
       { locale: 'en' },
     );
     expect(drawing.shapes).toHaveLength(1);
     expect(drawing.warnings.map(({ key, params }) => ({ key, params }))).toEqual([
-      { key: 'warning.unsupportedEntity', params: { type: 'SPLINE', count: 2 } },
-      { key: 'warning.unsupportedEntity', params: { type: 'ELLIPSE', count: 1 } },
+      { key: 'warning.unsupportedEntity', params: { type: 'IMAGE', count: 2 } },
+      { key: 'warning.unsupportedEntity', params: { type: '3DSOLID', count: 1 } },
     ]);
-    expect(drawing.warnings[0].message).toBe('Skipped unsupported objects of type SPLINE (count: 2).');
+    expect(drawing.warnings[0].message).toBe('Skipped unsupported objects of type IMAGE (count: 2).');
   });
 
   it('ignores paper space and viewports without a warning', () => {

@@ -1,3 +1,5 @@
+import { runInNewContext } from 'node:vm';
+
 import { describe, expect, it } from 'vitest';
 
 import { DxfError, parseDxf } from 'ol-dxf';
@@ -121,6 +123,17 @@ describe('invalid input', () => {
 
   it('rejects a file without the ENTITIES section', () => {
     expect(errorKey(() => parseDxf('  0\nSECTION\n  2\nHEADER\n  0\nENDSEC\n  0\nEOF\n'))).toBe('error.noEntitiesSection');
+  });
+
+  it('reads bytes made in another realm, such as a frame or a test environment', () => {
+    const bytes = new TextEncoder().encode(dxf({ entities: [entity('POINT', [10, 1], [20, 2])] }));
+    // these are not instances of the ArrayBuffer and the Uint8Array of this realm
+    const foreignBuffer = runInNewContext('new ArrayBuffer(size)', { size: bytes.length }) as ArrayBuffer;
+    new Uint8Array(foreignBuffer).set(bytes);
+    const foreignArray = runInNewContext('new Uint8Array(buffer)', { buffer: foreignBuffer }) as Uint8Array;
+    expect(foreignBuffer instanceof ArrayBuffer).toBe(false);
+    expect(parseDxf(foreignBuffer).shapes).toHaveLength(1);
+    expect(parseDxf(foreignArray).shapes).toHaveLength(1);
   });
 
   it('rejects input of a wrong type', () => {

@@ -1,6 +1,6 @@
 /**
  * The OpenLayers-independent core of ol-dxf: reads a DXF file into simple shapes. Use it directly with
- * another map library, or through `dxf2ol()` from the main entry point.
+ * another map library, or through `dxfToOl()` from the main entry point.
  */
 export { parseDxf } from './parse.js';
 export { DxfError } from './errors.js';
@@ -18,6 +18,7 @@ export type {
   DxfDrawing,
   DxfInput,
   DxfLayer,
+  DxfLines,
   DxfPoint,
   DxfPolygon,
   DxfPolyline,

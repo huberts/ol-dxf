@@ -1,7 +1,7 @@
-import { DxfError } from 'ol-dxf';
+import { DxfError } from './errors.js';
 import { createMessage } from './i18n/index.js';
-import type { DxfMessage } from 'ol-dxf';
-import type { DxfInput } from 'ol-dxf';
+import type { DxfMessage } from './i18n/index.js';
+import type { DxfInput } from './types.js';
 
 /** First DXF version (AutoCAD 2007) that is always written in UTF-8, whatever the code page of the drawing. */
 const FIRST_UTF8_VERSION = 1021;
@@ -26,10 +26,16 @@ export interface DecodedDxf {
   warnings: DxfMessage[];
 }
 
+/**
+ * Whether the value is an `ArrayBuffer`, also one of another realm (a frame, a worker, a test environment), which
+ * is not an instance of the `ArrayBuffer` of this one.
+ */
+function isArrayBuffer(input: unknown): input is ArrayBuffer {
+  return input instanceof ArrayBuffer || Object.prototype.toString.call(input) === '[object ArrayBuffer]';
+}
+
 function toBytes(input: ArrayBuffer | ArrayBufferView): Uint8Array {
-  return input instanceof ArrayBuffer
-    ? new Uint8Array(input)
-    : new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+  return ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength) : new Uint8Array(input);
 }
 
 /** Value of a header variable in the raw text of the header: `$NAME`, a group code line and the value line. */
@@ -71,7 +77,7 @@ export function decodeDxf(input: DxfInput, encoding?: string, locale?: string): 
     assertSupportedFormat(input.slice(0, 32), locale);
     return { text: input, warnings: [] };
   }
-  if (!(input instanceof ArrayBuffer) && !ArrayBuffer.isView(input)) {
+  if (!isArrayBuffer(input) && !ArrayBuffer.isView(input)) {
     throw new DxfError('error.unsupportedInput', {}, locale);
   }
   const bytes = toBytes(input);

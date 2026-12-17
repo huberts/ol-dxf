@@ -19,8 +19,13 @@ export interface DxfParts {
   header?: Group[];
   layers?: Group[][];
   lineTypes?: Group[][];
+  /** Records of the BLOCK_RECORD table, which give blocks their handles: `entity('BLOCK_RECORD', [5, '1F'], [2, '_Oblique'])`. */
+  blockRecords?: Group[][];
+  dimStyles?: Group[][];
   blocks?: Record<string, Group[][]>;
   entities?: Group[][];
+  /** Records of the OBJECTS section, e.g. MLEADERSTYLE. */
+  objects?: Group[][];
 }
 
 /** A record: `entity('LINE', [8, 'A'], [10, 0], ...)`. */
@@ -41,6 +46,8 @@ export function dxf(parts: DxfParts = {}): string {
   const tables = [
     ...(parts.lineTypes ? table('LTYPE', parts.lineTypes) : []),
     ...(parts.layers ? table('LAYER', parts.layers) : []),
+    ...(parts.blockRecords ? table('BLOCK_RECORD', parts.blockRecords) : []),
+    ...(parts.dimStyles ? table('DIMSTYLE', parts.dimStyles) : []),
   ];
   const blocks = Object.entries(parts.blocks ?? {}).flatMap(([name, records]): Group[] => [
     [0, 'BLOCK'],
@@ -55,6 +62,7 @@ export function dxf(parts: DxfParts = {}): string {
     ...(tables.length ? section('TABLES', tables) : []),
     ...(blocks.length ? section('BLOCKS', blocks) : []),
     ...section('ENTITIES', (parts.entities ?? []).flat()),
+    ...(parts.objects ? section('OBJECTS', parts.objects.flat()) : []),
     [0, 'EOF'],
   ]);
 }

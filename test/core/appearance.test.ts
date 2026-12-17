@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { parseDxf } from 'ol-dxf';
-import type { DxfPolygon } from 'ol-dxf';
+import type { DxfLines, DxfPolygon } from 'ol-dxf';
 import { dxf, entity, layer, lineType, rounded } from '../helpers/dxf.js';
 import type { Group } from '../helpers/dxf.js';
 
@@ -180,10 +180,110 @@ describe('hatches', () => {
     expect(shape.polygons[1].map((r) => r[0])).toEqual([[-1, -1]]);
   });
 
-  it('draws pattern hatches as a lighter fill and says so', () => {
-    const drawing = parseDxf(dxf({ entities: [hatch('ANSI31', 0, [polylinePath(square, 4)], [[52, 0], [41, 1], [78, 1], [53, 45], [43, 0], [44, 0], [45, -2], [46, 2], [79, 0]])] }), { locale: 'en' });
-    expect(drawing.shapes[0]).toMatchObject({ type: 'polygon', fill: 'pattern', pattern: 'ANSI31' });
-    expect(drawing.warnings.map((warning) => warning.message)).toEqual(['Pattern hatches are drawn as a translucent fill (count: 1).']);
+  /** Pattern definition: families of lines at an angle, with a base point, an offset to the next line and dashes. */
+  const patternLines = (...families: { angle: number; base?: number[]; offset: number[]; dashes?: number[] }[]): Group[] => [
+    [52, 0],
+    [41, 1],
+    [77, 0],
+    [78, families.length],
+    ...families.flatMap(({ angle, base = [0, 0], offset, dashes = [] }): Group[] => [
+      [53, angle],
+      [43, base[0]],
+      [44, base[1]],
+      [45, offset[0]],
+      [46, offset[1]],
+      [79, dashes.length],
+      ...dashes.map((dash): Group => [49, dash]),
+    ]),
+  ];
+  const big: Group[] = [[10, 0], [20, 0], [10, 10], [20, 0], [10, 10], [20, 10], [10, 0], [20, 10]];
+  const hole: Group[] = [[10, 2], [20, 2], [10, 8], [20, 2], [10, 8], [20, 8], [10, 2], [20, 8]];
+
+  it('draws a pattern hatch line by line, clipped to the boundary', () => {
+    const drawing = parseDxf(dxf({ entities: [hatch('ANSI31', 0, [polylinePath(big, 4)], patternLines({ angle: 45, offset: [-2, 2] }))] }));
+    const shape = drawing.shapes[0] as DxfLines;
+    expect(shape).toMatchObject({ type: 'lines', hatch: true, pattern: 'ANSI31', entity: 'HATCH' });
+    // diagonals x - y = 4k: k = -2..2, the lines through two corners only touch the square
+    expect(shape.lines).toHaveLength(5);
+    for (const [from, to] of shape.lines) {
+      expect((to[0] - from[0]) - (to[1] - from[1])).toBeCloseTo(0);
+      for (const value of [...from, ...to]) {
+        expect(value).toBeGreaterThanOrEqual(-1e-9);
+        expect(value).toBeLessThanOrEqual(10 + 1e-9);
+      }
+    }
+    expect(drawing.warnings).toEqual([]);
+  });
+
+  it('leaves holes of the boundary without hatch lines', () => {
+    const drawing = parseDxf(dxf({ entities: [hatch('LINE', 0, [polylinePath(big, 4), polylinePath(hole, 4)], patternLines({ angle: 0, base: [0, 1], offset: [0, 4] }))] }));
+    const shape = drawing.shapes[0] as DxfLines;
+    // horizontal lines at y = 1, 5 and 9; the one at y = 5 is cut by the hole into two parts
+    expect(rounded(shape.lines.flat())).toEqual([[0, 1], [10, 1], [0, 5], [2, 5], [8, 5], [10, 5], [0, 9], [10, 9]]);
+  });
+
+  it('cuts hatch lines into the dashes of the pattern', () => {
+    const drawing = parseDxf(dxf({ entities: [hatch('DASH', 0, [polylinePath(big, 4)], patternLines({ angle: 0, base: [0, 5], offset: [0, 20], dashes: [3, -2] }))] }));
+    const shape = drawing.shapes[0] as DxfLines;
+    expect(rounded(shape.lines.flat())).toEqual([[0, 5], [3, 5], [5, 5], [8, 5]]);
+  });
+
+  it('does not apply the line type of the hatch to its lines', () => {
+    const drawing = parseDxf(
+      dxf({
+        lineTypes: [lineType('DASHED', [2, -1])],
+        entities: [[...hatch('ANSI31', 0, [polylinePath(big, 4)], patternLines({ angle: 45, offset: [-2, 2] })), [6, 'DASHED']]],
+      }),
+    );
+    expect(drawing.shapes[0].lineDash).toBeUndefined();
+  });
+
+  it('places hatch lines with the block they are in', () => {
+    const drawing = parseDxf(
+      dxf({
+        blocks: { LAWN: [hatch('LINE', 0, [polylinePath(big, 4)], patternLines({ angle: 0, base: [0, 5], offset: [0, 20] }))] },
+        entities: [entity('INSERT', [2, 'LAWN'], [10, 100], [20, 0], [41, 2], [42, 2])],
+      }),
+    );
+    expect((drawing.shapes[0] as DxfLines).lines).toEqual([[[100, 10], [120, 10]]]);
+  });
+
+  it('tints a pattern hatch that has no pattern definition, and says so', () => {
+    const drawing = parseDxf(dxf({ entities: [hatch('USER', 0, [polylinePath(square, 4)])] }), { locale: 'en' });
+    expect(drawing.shapes[0]).toMatchObject({ type: 'polygon', fill: 'pattern', pattern: 'USER' });
+    expect(drawing.warnings.map((warning) => warning.message)).toEqual([
+      'Pattern hatches that are too dense or have no pattern definition are drawn as a translucent fill (count: 1).',
+    ]);
+  });
+
+  it('tints a pattern hatch that is too dense to draw line by line', () => {
+    const drawing = parseDxf(dxf({ entities: [hatch('DOTS', 0, [polylinePath(big, 4)], patternLines({ angle: 0, offset: [0, 0.0001] }))] }));
+    expect(drawing.shapes[0]).toMatchObject({ type: 'polygon', fill: 'pattern', pattern: 'DOTS' });
+    expect(drawing.warnings.map((warning) => warning.key)).toEqual(['warning.hatchPatternSimplified']);
+  });
+
+  it('draws nothing for a pattern whose lines all miss the boundary', () => {
+    const drawing = parseDxf(dxf({ entities: [hatch('WIDE', 0, [polylinePath(square, 4)], patternLines({ angle: 0, base: [0, 50], offset: [0, 100] }))] }));
+    expect(drawing.shapes).toEqual([]);
+  });
+
+  it('computes spline edges of a boundary from their knots and control points', () => {
+    // a parabola from (0, 0) over (2, 4) to (4, 0), closed by a line: the curve reaches y = 2 in the middle
+    const edges: Group[] = [
+      [92, 1],
+      [93, 2],
+      [72, 4], [94, 2], [73, 0], [74, 0], [95, 6], [96, 3],
+      [40, 0], [40, 0], [40, 0], [40, 1], [40, 1], [40, 1],
+      [10, 0], [20, 0], [10, 2], [20, 4], [10, 4], [20, 0],
+      [97, 0],
+      [72, 1], [10, 4], [20, 0], [11, 0], [21, 0],
+      [97, 0],
+    ];
+    const shape = parseDxf(dxf({ entities: [hatch('SOLID', 1, [edges])] })).shapes[0] as DxfPolygon;
+    const ring = shape.polygons[0][0];
+    expect(ring.length).toBeGreaterThan(20);
+    expect(Math.max(...ring.map(([, y]) => y))).toBeCloseTo(2);
+    for (const [x, y] of ring) expect(y).toBeCloseTo((x * (4 - x)) / 2);
   });
 
   it('skips a hatch without a usable boundary', () => {

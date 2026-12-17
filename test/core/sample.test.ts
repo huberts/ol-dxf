@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { parseDxf } from 'ol-dxf';
-import type { DxfShape, DxfText } from 'ol-dxf';
+import type { DxfLines, DxfPoint, DxfShape, DxfText } from 'ol-dxf';
 import { fixture } from '../helpers/dxf.js';
 
 describe('sample drawing', () => {
@@ -19,11 +19,44 @@ describe('sample drawing', () => {
   it('converts every supported entity', () => {
     const byEntity: Record<string, number> = {};
     for (const shape of drawing.shapes) byEntity[shape.entity] = (byEntity[shape.entity] ?? 0) + 1;
-    expect(byEntity).toEqual({ LWPOLYLINE: 13, POLYLINE: 1, HATCH: 4, LINE: 8, CIRCLE: 1, ARC: 1, POINT: 8, SOLID: 1, TEXT: 7, MTEXT: 1 });
-    expect(count((shape) => shape.type === 'polyline')).toBe(24);
-    expect(count((shape) => shape.type === 'polygon')).toBe(5);
+    expect(byEntity).toEqual({
+      LWPOLYLINE: 14,
+      POLYLINE: 1,
+      HATCH: 4,
+      LINE: 8,
+      CIRCLE: 1,
+      ARC: 1,
+      ELLIPSE: 1,
+      SPLINE: 1,
+      POINT: 8,
+      SOLID: 1,
+      TEXT: 7,
+      MTEXT: 1,
+      // the line of the leader and its arrowhead
+      LEADER: 2,
+      DIMENSION: 1,
+    });
+    expect(count((shape) => shape.type === 'polyline')).toBe(26);
+    // the lines of the pattern hatch and the line of the leader
+    expect(count((shape) => shape.type === 'lines')).toBe(2);
+    expect(count((shape) => shape.type === 'polygon')).toBe(6);
     expect(count((shape) => shape.type === 'point')).toBe(8);
-    expect(count((shape) => shape.type === 'text')).toBe(8);
+    expect(count((shape) => shape.type === 'text')).toBe(9);
+  });
+
+  it('draws the pattern hatch line by line', () => {
+    const lawn = drawing.shapes.find((shape): shape is DxfLines => shape.type === 'lines' && shape.hatch === true)!;
+    expect(lawn.pattern).toBe('ANSI31');
+    expect(lawn.lines.length).toBeGreaterThan(10);
+  });
+
+  it('labels survey points with their numbers', () => {
+    const labels = drawing.shapes.filter((shape): shape is DxfPoint => shape.type === 'point').map((shape) => shape.label);
+    expect(labels.filter(Boolean)).toEqual(['101', '102']);
+  });
+
+  it('writes the text of a dimension that has no block', () => {
+    expect(drawing.shapes.find((shape) => shape.entity === 'DIMENSION')).toMatchObject({ type: 'text', text: '40.00', align: 'center' });
   });
 
   it('decodes Polish letters from the code page of the drawing', () => {
@@ -49,9 +82,8 @@ describe('sample drawing', () => {
 
   it('reports what it could not draw exactly', () => {
     expect(drawing.warnings.map((warning) => warning.message)).toEqual([
-      'Pattern hatches are drawn as a translucent fill (count: 1).',
       'Block "BRAK_BLOKU" is not defined in the file (skipped inserts: 1).',
-      'Skipped unsupported objects of type SPLINE (count: 1).',
+      'Skipped unsupported objects of type IMAGE (count: 1).',
     ]);
   });
 
@@ -77,9 +109,19 @@ describe.skipIf(!samples)('local real-world drawings', () => {
     console.log(`${name}: ${(bytes.length / 1e6).toFixed(1)} MB, ${drawing.shapes.length} shapes, ${elapsed.toFixed(0)} ms`, drawing.warnings.map((warning) => warning.message));
     expect(drawing.shapes.length).toBeGreaterThan(0);
     expect(drawing.extent).not.toBeNull();
+    // counted, not asserted one by one: a large drawing has millions of coordinates
+    let invalid = 0;
     for (const shape of drawing.shapes) {
-      const positions = shape.type === 'polyline' ? shape.points : shape.type === 'polygon' ? shape.polygons.flat(2) : [shape.position];
-      for (const position of positions) expect(Number.isFinite(position[0]) && Number.isFinite(position[1])).toBe(true);
+      const positions =
+        shape.type === 'polyline'
+          ? shape.points
+          : shape.type === 'lines'
+            ? shape.lines.flat()
+            : shape.type === 'polygon'
+              ? shape.polygons.flat(2)
+              : [shape.position];
+      for (const position of positions) if (!Number.isFinite(position[0]) || !Number.isFinite(position[1])) invalid++;
     }
-  });
+    expect(invalid).toBe(0);
+  }, 60000);
 });
